@@ -1,0 +1,158 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import type { SimulatorPayload } from '../src/server';
+import type { Action } from '../src/state';
+
+const SCALE = 12;
+const canvas = ref<HTMLCanvasElement>();
+const payload = ref<SimulatorPayload>();
+const connected = ref(false);
+const brightness = ref(40);
+let source: EventSource | undefined;
+
+function draw(p: SimulatorPayload): void {
+  const ctx = canvas.value?.getContext('2d');
+  if (!ctx) return;
+  const bytes = Uint8Array.from(atob(p.frame), (c) => c.charCodeAt(0));
+  // Approximate the panel's PWM dimming; keep a floor so the preview stays legible.
+  const gain = p.state.enabled ? 0.5 + 0.5 * (p.state.brightness / 100) : 0;
+  ctx.fillStyle = '#050505';
+  ctx.fillRect(0, 0, p.width * SCALE, p.height * SCALE);
+  for (let y = 0; y < p.height; y++) {
+    for (let x = 0; x < p.width; x++) {
+      const i = (y * p.width + x) * 3;
+      const [r, g, b] = [bytes[i]!, bytes[i + 1]!, bytes[i + 2]!];
+      const lit = r + g + b > 0;
+      ctx.fillStyle = lit ? `rgb(${r * gain},${g * gain},${b * gain})` : '#161616';
+      ctx.beginPath();
+      ctx.arc(x * SCALE + SCALE / 2, y * SCALE + SCALE / 2, SCALE * 0.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+}
+
+function connect(): void {
+  source = new EventSource('/api/stream');
+  source.onopen = () => (connected.value = true);
+  source.onerror = () => (connected.value = false);
+  source.onmessage = (e) => {
+    const p = JSON.parse(e.data) as SimulatorPayload;
+    payload.value = p;
+    draw(p);
+  };
+}
+
+async function send(action: Action): Promise<void> {
+  await fetch('/api/action', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(action) });
+}
+
+let brightnessTimer: number | undefined;
+watch(brightness, (value) => {
+  clearTimeout(brightnessTimer);
+  brightnessTimer = window.setTimeout(() => void send({ type: 'setBrightness', brightness: value }), 100);
+});
+
+function onKey(e: KeyboardEvent): void {
+  if (e.target instanceof HTMLInputElement) return;
+  const map: Record<string, Action> = {
+    ' ': { type: 'toggleDirection' },
+    b: { type: 'toggleLayout' },
+    o: { type: 'toggleEnabled' },
+  };
+  const action = map[e.key];
+  if (action) {
+    e.preventDefault();
+    void send(action);
+  }
+}
+
+onMounted(() => {
+  connect();
+  window.addEventListener('keydown', onKey);
+});
+onBeforeUnmount(() => {
+  source?.close();
+  window.removeEventListener('keydown', onKey);
+});
+
+const feeds = computed(() => {
+  const p = payload.value;
+  if (!p) return [];
+  return p.transit.feeds.map((f) => ({
+    ...f,
+    age: f.dataTimestamp ? `${Math.round(p.now - f.dataTimestamp)}s` : '—',
+  }));
+});
+
+const upcomingByDir = computed(() => {
+  const p = payload.value;
+  if (!p) return { N: [], S: [] };
+  const list = (dir: 'N' | 'S') =>
+    p.transit.arrivals
+      .filter((a) => a.direction === dir && a.arrivalTime >= p.now - 20)
+      .slice(0, 6)
+      .map((a) => ({ ...a, min: Math.max(0, Math.floor((a.arrivalTime - p.now) / 60)) }));
+  return { N: list('N'), S: list('S') };
+});
+</script>
+
+<template>
+  <main>
+    <h1>Union St clock <small>64×32 simulator</small></h1>
+    <div class="panel">
+      <canvas ref="canvas" :width="64 * SCALE" :height="32 * SCALE" />
+    </div>
+
+    <section class="controls">
+      <button class="brass" title="Space" @click="send({ type: 'toggleDirection' })">● Button (N/S)</button>
+      <button title="B" @click="send({ type: 'toggleLayout' })">Both directions</button>
+      <button title="O" @click="send({ type: 'toggleEnabled' })">Blank / wake</button>
+      <button @click="send({ type: 'setListening', listening: !payload?.state.listening })">Mock mic listening</button>
+      <label>Brightness <input v-model.number="brightness" type="range" min="1" max="100" /> {{ brightness }}</label>
+    </section>
+    <p class="hint">Keys: <kbd>Space</kbd> button · <kbd>B</kbd> both · <kbd>O</kbd> blank</p>
+
+    <section v-if="payload" class="debug">
+      <div>
+        <h2>
+          Status: <span :class="payload.transit.status">{{ payload.transit.status }}</span>
+          <span v-if="!connected" class="unavailable"> (app disconnected)</span>
+        </h2>
+        <table>
+          <tr v-for="f in feeds" :key="f.id" :class="{ stale: f.stale }">
+            <td>{{ f.id }}</td>
+            <td>{{ f.age }}</td>
+            <td>{{ f.lastError }}</td>
+          </tr>
+        </table>
+      </div>
+      <div v-for="dir in (['N', 'S'] as const)" :key="dir">
+        <h2>{{ dir }}</h2>
+        <ol>
+          <li v-for="a in upcomingByDir[dir]" :key="a.tripId">
+            <b>{{ a.routeId }}</b> {{ a.min }} min <small>{{ a.destination }}</small>
+          </li>
+        </ol>
+      </div>
+    </section>
+    <p v-else class="hint">Waiting for app on /api/stream… (is <code>npm run dev:app</code> running?)</p>
+  </main>
+</template>
+
+<style>
+body { margin: 0; background: #1b1714; color: #ddd; font: 14px/1.4 system-ui, sans-serif; }
+main { max-width: 820px; margin: 24px auto; padding: 0 16px; }
+h1 { font-weight: 600; } h1 small { color: #888; font-weight: 400; font-size: 0.6em; }
+h2 { font-size: 14px; margin: 0 0 6px; }
+.panel { background: linear-gradient(#4a2e1c, #3a2314); padding: 18px; border-radius: 6px; display: inline-block; box-shadow: 0 8px 30px #000a; }
+canvas { display: block; width: 100%; max-width: 768px; background: #050505; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 16px; }
+button { background: #333; color: #eee; border: 1px solid #555; border-radius: 4px; padding: 6px 12px; cursor: pointer; }
+button.brass { background: #b08d57; color: #1b1714; border-color: #d4b27a; font-weight: 600; }
+.hint { color: #888; }
+.debug { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 16px; margin-top: 12px; }
+table { border-collapse: collapse; font: 12px ui-monospace, monospace; } td { padding: 1px 8px 1px 0; }
+tr.stale { color: #e85; }
+ol { margin: 0; padding-left: 20px; font: 12px ui-monospace, monospace; }
+.ok { color: #6c6; } .degraded { color: #fb0; } .unavailable { color: #f55; } .loading { color: #aaa; }
+</style>

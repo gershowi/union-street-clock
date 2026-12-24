@@ -19,16 +19,19 @@
     "typecheck": "vue-tsc --noEmit",
     "probe": "tsx scripts/probe.ts",
     "gtfs:static": "tsx scripts/build-static.ts",
-    "fixtures:capture": "tsx scripts/capture-fixtures.ts"
+    "fixtures:capture": "tsx scripts/capture-fixtures.ts",
+    "dev:hw-null": "MATRIX=hzeller MATRIX_CMD=\"python3 pi/matrix_bridge.py --backend null\" npm run dev:app",
+    "deploy": "scripts/deploy.sh",
+    "pi:setup": "scripts/deploy.sh --setup"
   },
   "dependencies": {
-    "gtfs-realtime-bindings": "^2.2.0"
+    "gtfs-realtime-bindings": "^2.2.0",
+    "tsx": "^4.23.16"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
     "@vitejs/plugin-vue": "^6.1.2",
     "concurrently": "^10.1.0",
-    "tsx": "^4.23.16",
     "typescript": "^6.0.3",
     "vite": "^8.4.4",
     "vitest": "^5.1.2",

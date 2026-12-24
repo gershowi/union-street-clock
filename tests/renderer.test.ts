@@ -63,6 +63,12 @@ describe('render', () => {
     expect(f.isBlank()).toBe(false);
   });
 
+  it('hides countdowns until the system clock has synced', () => {
+    const f = render({ state: initialState, transit: ok, station: UNION_ST, now: NOW, clockSynced: false });
+    expect(hasColor(f, routeColors('R').bg)).toBe(false);
+    expect(hasColor(f, AMBER)).toBe(true);
+  });
+
   it('shows a no-trains message rather than an empty screen', () => {
     const f = frame({}, { status: 'ok', arrivals: [], feeds: [] });
     expect(f.isBlank()).toBe(false);

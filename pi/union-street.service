@@ -1,0 +1,23 @@
+[Unit]
+Description=Union St subway countdown clock
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+# Dedicated no-login account: its only sudo right is starting the LED bridge.
+User=unionst
+Group=unionst
+WorkingDirectory=/opt/union-street
+Environment=NODE_ENV=production
+Environment=MATRIX=hzeller
+Environment=CLOCK_CHECK=timedatectl
+# Local overrides (MATRIX_ARGS, MATRIX_MAX_BRIGHTNESS, PORT, ...): see pi/setup.sh
+EnvironmentFile=-/etc/default/union-street
+ExecStart=/opt/union-street/node_modules/.bin/tsx src/index.ts
+Restart=always
+RestartSec=5
+# Logs go to journald (rotated automatically): journalctl -u union-street -f
+
+[Install]
+WantedBy=multi-user.target

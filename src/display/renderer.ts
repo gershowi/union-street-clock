@@ -12,6 +12,8 @@ export interface RenderInput {
   /** Unix seconds */
   now: number;
   graceSec?: number;
+  /** False until the system clock is trustworthy (NTP); countdowns are hidden until then. */
+  clockSynced?: boolean;
 }
 
 const ARROW: Record<Direction, string> = { N: '↑', S: '↓' };
@@ -145,6 +147,12 @@ export function render(input: RenderInput): Frame {
   const frame = new Frame();
   const { state, transit, station, now, graceSec = 20 } = input;
   if (!state.enabled) return frame;
+
+  if (input.clockSynced === false) {
+    drawCentered(frame, station.name, 9, LABEL);
+    drawCentered(frame, 'SYNCING CLOCK', 18, AMBER);
+    return frame;
+  }
 
   if (transit.status === 'loading') {
     drawCentered(frame, station.name, 9, LABEL);

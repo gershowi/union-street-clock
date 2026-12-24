@@ -48,6 +48,26 @@ export interface AppConfig {
   arrivalGraceSec: number;
   port: number;
   feedSource: 'live' | 'fixture';
+  /** `hzeller` drives the real panel through pi/matrix_bridge.py; `none` = simulator only. */
+  matrix: 'none' | 'hzeller';
+  /** Bridge command line (MATRIX_CMD + MATRIX_ARGS, whitespace-separated). */
+  matrixCommand: string[];
+  /** Upper bound for device brightness, 1-100. Start low: the panel is bright and power-hungry. */
+  matrixMaxBrightness: number;
+  /** `timedatectl` waits for NTP before showing countdowns (Pi has no RTC). */
+  clockCheck: 'none' | 'timedatectl';
+}
+
+/** Where pi/setup.sh installs the bridge (root-owned, so the sudoers rule can't be abused). */
+export const DEFAULT_MATRIX_CMD =
+  'sudo -n /usr/local/lib/union-street/venv/bin/python /usr/local/lib/union-street/matrix_bridge.py';
+
+const words = (s: string | undefined): string[] => (s ?? '').split(/\s+/).filter(Boolean);
+
+function clampInt(value: string | undefined, fallback: number, min: number, max: number): number {
+  const n = Number(value);
+  if (value == null || value.trim() === '' || !Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(n)));
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
@@ -61,5 +81,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     arrivalGraceSec: 20,
     port: Number(env.PORT ?? 8787),
     feedSource: env.FEED_SOURCE === 'fixture' ? 'fixture' : 'live',
+    matrix: env.MATRIX === 'hzeller' ? 'hzeller' : 'none',
+    matrixCommand: [...words(env.MATRIX_CMD || DEFAULT_MATRIX_CMD), ...words(env.MATRIX_ARGS)],
+    matrixMaxBrightness: clampInt(env.MATRIX_MAX_BRIGHTNESS, 50, 1, 100),
+    clockCheck: env.CLOCK_CHECK === 'timedatectl' ? 'timedatectl' : 'none',
   };
 }

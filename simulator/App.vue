@@ -91,6 +91,15 @@ function onKeyUp(e: KeyboardEvent): void {
 
 const releaseButton = () => setButton(false);
 
+// Typed "speech": goes through the same wake-phrase/command logic as the microphone.
+const said = ref('hey subway bay ridge');
+const heard = ref('');
+async function say(): Promise<void> {
+  const res = await fetch('/api/voice', { method: 'POST', body: said.value });
+  const o = (await res.json()) as { result: string; command?: string; reason?: string };
+  heard.value = o.result === 'command' ? `→ ${o.command}` : o.reason ? `ignored: ${o.reason}` : `→ ${o.result}…`;
+}
+
 onMounted(() => {
   connect();
   window.addEventListener('keydown', onKey);
@@ -143,12 +152,18 @@ const upcomingByDir = computed(() => {
       >● Button</button>
       <button title="B" @click="send({ type: 'toggleLayout' })">Both directions</button>
       <button title="O" @click="send({ type: 'toggleEnabled' })">Blank / wake</button>
-      <button @click="send({ type: 'setListening', listening: !payload?.state.listening })">Mock mic listening</button>
       <label>Brightness <input v-model.number="brightness" type="range" min="1" max="100" /> {{ brightness }}</label>
     </section>
+    <form class="controls" @submit.prevent="say">
+      <label>🎤 Say <input v-model="said" class="say" placeholder="hey subway manhattan" /></label>
+      <button type="submit">Speak</button>
+      <span class="hint">{{ heard }}</span>
+    </form>
     <p class="hint">
       <kbd>Space</kbd> / ● = the physical button: tap = N/S · double-tap = both directions · hold 2 s = blank (any press wakes).
-      Shortcuts: <kbd>B</kbd> both · <kbd>O</kbd> blank
+      Shortcuts: <kbd>B</kbd> both · <kbd>O</kbd> blank<br />
+      Voice: “hey subway” + manhattan · bay ridge · switch · both directions · one direction · dim · bright · turn off ·
+      turn on (or say “hey subway”, wait for the blue mark, then the command)
     </p>
 
     <section v-if="payload" class="debug">
@@ -189,6 +204,7 @@ canvas { display: block; width: 100%; max-width: 768px; background: #050505; }
 button { background: #333; color: #eee; border: 1px solid #555; border-radius: 4px; padding: 6px 12px; cursor: pointer; }
 button.brass { background: #b08d57; color: #1b1714; border-color: #d4b27a; font-weight: 600; }
 .hint { color: #888; }
+input.say { width: 240px; background: #222; color: #eee; border: 1px solid #555; border-radius: 4px; padding: 5px 8px; }
 .debug { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 16px; margin-top: 12px; }
 table { border-collapse: collapse; font: 12px ui-monospace, monospace; } td { padding: 1px 8px 1px 0; }
 tr.stale { color: #e85; }

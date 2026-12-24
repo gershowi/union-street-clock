@@ -24,6 +24,7 @@ const MIME: Record<string, string> = { '.html': 'text/html', '.js': 'text/javasc
  *   GET  /api/stream  Server-Sent Events with rendered frames + state
  *   POST /api/action  JSON Action (same path the button/voice inputs use)
  *   POST /api/button?pressed=true|false  raw virtual button edges (gesture logic runs here)
+ *   POST /api/voice  plain-text utterance, handled exactly like recognized speech
  * Serves the built simulator from dist/simulator when present.
  */
 export class SimulatorServer {
@@ -35,6 +36,8 @@ export class SimulatorServer {
     private readonly dispatch: (action: Action) => void,
     /** Raw virtual-button edges from the simulator; they go through the same gesture logic as GPIO. */
     private readonly buttonEdge: (pressed: boolean) => void = () => {},
+    /** Typed "speech" from the simulator; returns what the voice logic did with it. */
+    private readonly utterance: (text: string) => unknown = () => null,
   ) {
     this.server = createServer((req, res) => void this.handle(req, res));
   }
@@ -76,11 +79,15 @@ export class SimulatorServer {
       this.buttonEdge(pressed === 'true');
       return void res.writeHead(204).end();
     }
-    if (req.method === 'POST' && url.pathname === '/api/action') {
+    if (req.method === 'POST' && (url.pathname === '/api/action' || url.pathname === '/api/voice')) {
       let body = '';
       for await (const chunk of req) {
         body += chunk;
         if (body.length > 10_000) return void res.writeHead(413).end();
+      }
+      if (url.pathname === '/api/voice') {
+        const outcome = this.utterance(body);
+        return void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(outcome));
       }
       let action: Action | null = null;
       try {

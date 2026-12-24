@@ -21,6 +21,8 @@
     "gtfs:static": "tsx scripts/build-static.ts",
     "fixtures:capture": "tsx scripts/capture-fixtures.ts",
     "dev:hw-null": "MATRIX=hzeller MATRIX_CMD=\"python3 pi/matrix_bridge.py --backend null\" npm run dev:app",
+    "voice:setup": "scripts/voice-setup.sh",
+    "dev:voice": "VOICE=vosk VOICE_CMD=\".voice/venv/bin/python pi/voice_bridge.py --model .voice/vosk-model-small-en-us-0.15\" npm run dev",
     "deploy": "scripts/deploy.sh",
     "pi:setup": "scripts/deploy.sh --setup"
   },

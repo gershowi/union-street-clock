@@ -60,11 +60,19 @@ export interface AppConfig {
   buttonGpio?: number;
   /** Double press toggles both-directions view; off makes single presses instant. */
   buttonDoublePress: boolean;
+  /** `vosk` runs offline speech recognition via pi/voice_bridge.py; `none` = no microphone. */
+  voice: 'none' | 'vosk';
+  /** Voice bridge command line (VOICE_CMD + VOICE_ARGS, whitespace-separated). */
+  voiceCommand: string[];
 }
 
 /** Where pi/setup.sh installs the bridge (root-owned, so the sudoers rule can't be abused). */
 export const DEFAULT_MATRIX_CMD =
   'sudo -n /usr/local/lib/union-street/venv/bin/python /usr/local/lib/union-street/matrix_bridge.py';
+
+/** Where pi/setup.sh installs the voice bridge and model. Runs as the service user (no sudo). */
+export const DEFAULT_VOICE_CMD =
+  '/usr/local/lib/union-street/venv/bin/python /usr/local/lib/union-street/voice_bridge.py';
 
 const words = (s: string | undefined): string[] => (s ?? '').split(/\s+/).filter(Boolean);
 
@@ -91,5 +99,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     clockCheck: env.CLOCK_CHECK === 'timedatectl' ? 'timedatectl' : 'none',
     buttonGpio: /^\d+$/.test(env.BUTTON_GPIO ?? '') ? Number(env.BUTTON_GPIO) : undefined,
     buttonDoublePress: env.BUTTON_DOUBLE_PRESS !== '0',
+    voice: env.VOICE === 'vosk' ? 'vosk' : 'none',
+    voiceCommand: [...words(env.VOICE_CMD || DEFAULT_VOICE_CMD), ...words(env.VOICE_ARGS)],
   };
 }

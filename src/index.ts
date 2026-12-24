@@ -10,6 +10,8 @@ import { createFixtureFetcher } from './services/fixtureFeeds';
 import { lookupStationName } from './services/stations';
 import { TransitService } from './services/transit';
 import { ButtonGestures, DEFAULT_GESTURES, gestureToAction, type Gesture } from './input/gestures';
+import { VoiceCommands, voiceGrammar } from './input/voice';
+import { VoskVoice } from './hardware/voskVoice';
 import { Store } from './state';
 
 const config = loadConfig();
@@ -45,9 +47,20 @@ const simButton = makeButton('simulator');
 const gpioButton = config.buttonGpio != null ? new GpioButton({ line: config.buttonGpio, log }) : undefined;
 const gpioGestures = gpioButton ? makeButton(gpioButton.name) : undefined;
 
+// Mic and simulator share one voice state so the listening window behaves the same.
+const voice = new VoiceCommands((a) => store.dispatch(a), () => store.get());
+const hear = (source: string, text: string) => {
+  const outcome = voice.hear(text);
+  log(`voice (${source}): "${text}" -> ${outcome.result === 'command' ? outcome.command : outcome.result}`);
+  return outcome;
+};
+const mic =
+  config.voice === 'vosk' ? new VoskVoice({ command: config.voiceCommand, grammar: voiceGrammar(), log }) : undefined;
+
 const server = new SimulatorServer(
   (action) => store.dispatch(action),
   (pressed) => simButton.edge(pressed),
+  (text) => hear('simulator', text),
 );
 
 function tick(): void {
@@ -78,8 +91,12 @@ transit.on('update', () => {
 
 for (const input of inputs) await input.start((a) => store.dispatch(a));
 if (gpioButton && gpioGestures) await gpioButton.start((pressed) => gpioGestures.edge(pressed));
+mic?.start((text) => hear(mic.name, text));
 await server.listen(config.port);
-log(`feeds: ${config.feedSource}; matrix: ${config.matrix}; clock check: ${config.clockCheck}; API on :${config.port}`);
+log(
+  `feeds: ${config.feedSource}; matrix: ${config.matrix}; clock check: ${config.clockCheck}; ` +
+    `voice: ${config.voice}; API on :${config.port}`,
+);
 clock.start(() => {
   // Data fetched before the clock synced was timestamped with the wrong time; refetch now.
   void transit.pollOnce();
@@ -94,6 +111,8 @@ async function shutdown(): Promise<void> {
   transit.stop();
   for (const input of inputs) await input.stop();
   gpioButton?.stop();
+  mic?.stop();
+  voice.dispose();
   simButton.dispose();
   gpioGestures?.dispose();
   await matrix.close();

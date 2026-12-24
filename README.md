@@ -12,9 +12,11 @@ npm test               # unit/fixture tests (vitest)
 npm run typecheck      # vue-tsc over src, simulator, tests
 npm run probe          # print live Union St arrivals + per-feed health in the terminal
 npm run dev:hw-null    # run the app through the real Pi matrix bridge (no-hardware backend)
+npm run voice:setup    # one-time: Vosk + English model into .voice/ (~40 MB download)
+npm run dev:voice      # like `npm run dev`, but listening on your Mac's microphone
 ```
 
-Simulator keys: <kbd>Space</kbd> = the physical button (tap = N/S, double-tap = both directions, hold 2 s = blank), <kbd>B</kbd> = both directions, <kbd>O</kbd> = blank/wake.
+Simulator keys: <kbd>Space</kbd> = the physical button (tap = N/S, double-tap = both directions, hold 2 s = blank), <kbd>B</kbd> = both directions, <kbd>O</kbd> = blank/wake. The 🎤 *Say* box sends typed text through the same voice logic as the microphone.
 
 > npm note: if installs fail with `ETARGET`/`notarget`, your npm cache has stale metadata
 > (`prefer-offline=true`). Use `npm install --prefer-online`, or point `--cache` at a fresh directory.
@@ -40,7 +42,9 @@ DisplayState ────┘           │
    ▲  src/state.ts           ├─► MatrixOutput (NullMatrix on the Mac; HzellerMatrix → pi/matrix_bridge.py on the Pi)
    │  reducer + Store        └─► src/server.ts  SSE /api/stream → Vue simulator (simulator/)
    │
- Actions ◄── simulator POST /api/action, and later the GPIO button + voice (InputSource)
+ Actions ◄── GPIO button / simulator /api/button  → src/input/gestures.ts
+         ◄── USB mic (pi/voice_bridge.py) / simulator /api/voice  → src/input/voice.ts
+         ◄── simulator POST /api/action
 ```
 
 - Countdowns are always `floor((arrivalTime − now) / 60)`, recomputed every second from the clock.
@@ -72,7 +76,8 @@ systemd: union-street.service  (dedicated no-login user `unionst`, restarts on f
    - installs Node 24 and build tools
    - builds hzeller's library at a pinned commit, plus its `demo`, and installs the Python bindings in `/usr/local/lib/union-street/venv`
    - creates a no-login `unionst` service account; its only sudo right is starting the root-owned bridge (your login user just owns the deployed files)
-   - disables onboard audio, which the library requires
+   - installs Vosk and its small English model (checksum-verified) for offline voice
+   - disables onboard audio, which the library requires (the USB mic is unaffected)
    - reserves CPU core 3 for panel refresh
    - creates `/etc/default/union-street` and enables the service
 
@@ -92,6 +97,8 @@ Day to day: change code, run `npm run deploy`, and watch logs with `ssh pi@union
 | `MATRIX` / `CLOCK_CHECK` | set by the unit | `hzeller` / `timedatectl` on the Pi; both off on the Mac |
 | `BUTTON_GPIO` | *(unset)* | BCM pin of the button; `25` once wired (see below) |
 | `BUTTON_DOUBLE_PRESS` | `1` | `0` = no double-tap, so single taps act instantly |
+| `VOICE` | *(unset)* | `vosk` turns on voice commands from the USB mic |
+| `VOICE_ARGS` | *(empty)* | e.g. `--device USB` to pick the mic by name (`--list-devices` shows them) |
 | `PORT` | `8787` | API + simulator |
 
 ### Button
@@ -107,6 +114,24 @@ Day to day: change code, run `npm run deploy`, and watch logs with `ssh pi@union
 - **Code**: `src/input/gestures.ts` is pure and unit-tested. It handles debounce (30 ms), then single/double/hold detection, then maps gestures to actions. `src/hardware/gpioButton.ts` reads edges with libgpiod's `gpiomon`, supporting both v1 (Bookworm) and v2 (Trixie), so no native Node modules are needed.
 - **Simulator**: <kbd>Space</kbd> and the brass ● button send raw press/release events to `POST /api/button`. They go through the same gesture code as the real button, so you can practise taps and holds on the Mac.
 
-### Still to do once the hardware is here
+### Voice
 
-- **Voice**: offline recognition (Vosk/Rhino) mapped to the same `Action`s.
+Say **“hey subway”** and a command in one breath, or say “hey subway”, wait for the blue mark in the top border (6 s window), then the command.
+
+| Say | Action |
+|---|---|
+| manhattan · uptown · northbound | Show northbound |
+| bay ridge · brooklyn · downtown · southbound | Show southbound |
+| switch · switch direction · other way | Flip N/S |
+| both directions · both ways · both | Both-directions view |
+| one direction · one way | Single-direction view |
+| turn off · screen off · lights off · go to sleep | Blank the display |
+| turn on · screen on · lights on · wake up | Wake the display |
+| dim · dimmer / bright · brighter | Brightness 15 / 70 |
+
+- **Fully offline**: [Vosk](https://alphacephei.com/vosk/) (Apache-2.0, no account or API key) decodes on the Pi. Audio is never stored or sent anywhere.
+- **Restricted grammar**: the recognizer can only output the words above plus `[unk]` for anything else. That makes it fast and accurate on a Pi 4.
+- **TV false triggers**: matching is strict. The whole utterance must be exactly the wake phrase, or the wake phrase plus one command. For example, a newsreader saying “they say subway service is delayed…” decodes as `hey subway [unk]` and is ignored (this is covered by a test). Every command is harmless and undoable, and the button always wins.
+- **Code**: `src/input/voice.ts` is pure and unit-tested; it holds the vocabulary, parsing and the listening window. `pi/voice_bridge.py` only turns audio into text: it uses the mic's native rate (Vosk resamples) and exits when the app does. `src/hardware/voskVoice.ts` supervises the bridge and restarts it with backoff, for example if the mic is unplugged.
+- **On the Pi**: plug in the mic and check it with the command printed at the end of `pi:setup`. Then set `VOICE=vosk` in `/etc/default/union-street` and restart. Test it with the TV on.
+- **On the Mac**: run `npm run voice:setup` once, then `npm run dev:voice`. macOS will ask to allow microphone access for your terminal. With `.voice/` set up, `npm test` also runs an end-to-end test that feeds `say`-synthesized speech through the real recognizer.

@@ -16,7 +16,7 @@ if [[ "${1:-}" == "--setup" ]]; then
   STAGE="$(ssh "$PI_HOST" 'mktemp -d /tmp/union-street-setup.XXXXXX')"
   [[ "$STAGE" == /tmp/union-street-setup.* ]] || { echo "could not create staging dir on Pi" >&2; exit 1; }
   trap 'ssh "$PI_HOST" "rm -rf $STAGE"' EXIT
-  scp -q pi/setup.sh pi/union-street.service pi/matrix_bridge.py "$PI_HOST:$STAGE/"
+  scp -q pi/setup.sh pi/union-street.service pi/matrix_bridge.py pi/voice_bridge.py "$PI_HOST:$STAGE/"
   ssh -t "$PI_HOST" "sudo bash $STAGE/setup.sh"
   exit 0
 fi
@@ -27,7 +27,7 @@ npm run -s build:sim
 echo "==> syncing to $PI_HOST:$APP_DIR"
 # The service runs as a separate read-only account, so make sure everything is world-readable.
 rsync -az --delete --chmod=Dgo+rx,Fgo+r \
-  --exclude node_modules --exclude .git --exclude .DS_Store --exclude '*.log' --exclude .playwright-mcp \
+  --exclude node_modules --exclude .git --exclude .DS_Store --exclude '*.log' --exclude .playwright-mcp --exclude .voice \
   ./ "$PI_HOST:$APP_DIR/"
 
 echo "==> installing dependencies and restarting"
@@ -36,6 +36,7 @@ set -euo pipefail
 cd $APP_DIR
 npm ci --omit=dev --no-audit --no-fund --loglevel=error
 sudo install -o root -g root -m 0755 pi/matrix_bridge.py $LIB_DIR/matrix_bridge.py
+sudo install -o root -g root -m 0755 pi/voice_bridge.py $LIB_DIR/voice_bridge.py
 sudo systemctl restart union-street
 sleep 4
 systemctl is-active union-street

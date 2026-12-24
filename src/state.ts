@@ -1,11 +1,12 @@
 import { EventEmitter } from 'node:events';
-import type { Direction, DisplayState } from './types';
+import type { Direction, DisplayState, Layout } from './types';
 
 /** Every input source (button, voice, simulator) dispatches these; nothing mutates state directly. */
 export type Action =
   | { type: 'toggleDirection' }
   | { type: 'setDirection'; direction: Direction }
   | { type: 'toggleLayout' }
+  | { type: 'setLayout'; layout: Layout }
   | { type: 'toggleEnabled' }
   | { type: 'setEnabled'; enabled: boolean }
   | { type: 'setBrightness'; brightness: number }
@@ -30,6 +31,8 @@ export function reduce(state: DisplayState, action: Action): DisplayState {
       return { ...state, direction: action.direction, layout: 'single', enabled: true };
     case 'toggleLayout':
       return { ...state, layout: state.layout === 'single' ? 'both' : 'single', enabled: true };
+    case 'setLayout':
+      return { ...state, layout: action.layout, enabled: true };
     case 'toggleEnabled':
       return { ...state, enabled: !state.enabled };
     case 'setEnabled':
@@ -42,7 +45,7 @@ export function reduce(state: DisplayState, action: Action): DisplayState {
 }
 
 const ACTION_TYPES = new Set<Action['type']>([
-  'toggleDirection', 'setDirection', 'toggleLayout', 'toggleEnabled', 'setEnabled', 'setBrightness', 'setListening',
+  'toggleDirection', 'setDirection', 'toggleLayout', 'setLayout', 'toggleEnabled', 'setEnabled', 'setBrightness', 'setListening',
 ]);
 
 /** Validates untrusted input (e.g. HTTP body) into an Action. */
@@ -53,6 +56,8 @@ export function parseAction(input: unknown): Action | null {
   switch (a.type) {
     case 'setDirection':
       return a.direction === 'N' || a.direction === 'S' ? { type: 'setDirection', direction: a.direction } : null;
+    case 'setLayout':
+      return a.layout === 'single' || a.layout === 'both' ? { type: 'setLayout', layout: a.layout } : null;
     case 'setEnabled':
       return typeof a.enabled === 'boolean' ? { type: 'setEnabled', enabled: a.enabled } : null;
     case 'setListening':

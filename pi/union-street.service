@@ -8,6 +8,7 @@ Type=simple
 # Dedicated no-login account: its only sudo right is starting the LED bridge.
 User=unionst
 Group=unionst
+SupplementaryGroups=gpio
 WorkingDirectory=/opt/union-street
 Environment=NODE_ENV=production
 Environment=MATRIX=hzeller

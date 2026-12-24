@@ -1,6 +1,7 @@
 import { loadConfig } from './config';
 import { render } from './display/renderer';
 import { AssumeSynced, TimedatectlClock, type ClockCheck } from './hardware/clock';
+import { GpioButton } from './hardware/gpioButton';
 import { HzellerMatrix } from './hardware/hzellerMatrix';
 import { NullMatrix, type InputSource, type MatrixOutput } from './hardware/types';
 import { SimulatorServer } from './server';
@@ -8,6 +9,7 @@ import { createHttpFetcher } from './services/feeds';
 import { createFixtureFetcher } from './services/fixtureFeeds';
 import { lookupStationName } from './services/stations';
 import { TransitService } from './services/transit';
+import { ButtonGestures, DEFAULT_GESTURES, gestureToAction, type Gesture } from './input/gestures';
 import { Store } from './state';
 
 const config = loadConfig();
@@ -31,7 +33,22 @@ const matrix: MatrixOutput =
     : new NullMatrix();
 const clock: ClockCheck = config.clockCheck === 'timedatectl' ? new TimedatectlClock(undefined, 2000, log) : new AssumeSynced();
 const inputs: InputSource[] = [];
-const server = new SimulatorServer((action) => store.dispatch(action));
+
+// Each button source gets its own recognizer so their presses never merge into one gesture.
+const gestureOpts = { ...DEFAULT_GESTURES, enableDoublePress: config.buttonDoublePress };
+const makeButton = (source: string) =>
+  new ButtonGestures((g: Gesture) => {
+    log(`button (${source}): ${g}`);
+    store.dispatch(gestureToAction(g, store.get()));
+  }, gestureOpts);
+const simButton = makeButton('simulator');
+const gpioButton = config.buttonGpio != null ? new GpioButton({ line: config.buttonGpio, log }) : undefined;
+const gpioGestures = gpioButton ? makeButton(gpioButton.name) : undefined;
+
+const server = new SimulatorServer(
+  (action) => store.dispatch(action),
+  (pressed) => simButton.edge(pressed),
+);
 
 function tick(): void {
   const now = Date.now() / 1000;
@@ -60,6 +77,7 @@ transit.on('update', () => {
 });
 
 for (const input of inputs) await input.start((a) => store.dispatch(a));
+if (gpioButton && gpioGestures) await gpioButton.start((pressed) => gpioGestures.edge(pressed));
 await server.listen(config.port);
 log(`feeds: ${config.feedSource}; matrix: ${config.matrix}; clock check: ${config.clockCheck}; API on :${config.port}`);
 clock.start(() => {
@@ -75,6 +93,9 @@ async function shutdown(): Promise<void> {
   clock.stop();
   transit.stop();
   for (const input of inputs) await input.stop();
+  gpioButton?.stop();
+  simButton.dispose();
+  gpioGestures?.dispose();
   await matrix.close();
   server.close();
   process.exit(0);

@@ -30,7 +30,7 @@ step() { printf '\n==> %s\n' "$*"; }
 step "apt packages"
 apt-get update -q
 apt-get install -y -q git rsync curl ca-certificates build-essential cmake \
-  python3-dev python3-venv cython3
+  python3-dev python3-venv cython3 gpiod
 
 step "Node.js $NODE_MAJOR"
 if ! command -v node >/dev/null || [[ "$(node -p 'process.versions.node.split(".")[0]')" -lt $NODE_MAJOR ]]; then
@@ -62,6 +62,8 @@ step "service account '$SERVICE_USER'"
 if ! id -u "$SERVICE_USER" >/dev/null 2>&1; then
   useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin "$SERVICE_USER"
 fi
+# /dev/gpiochip* access for the button (gpiomon); no root needed.
+usermod -aG gpio "$SERVICE_USER"
 
 step "sudoers rule for the bridge"
 SUDOERS=/etc/sudoers.d/union-street
@@ -104,6 +106,14 @@ MATRIX_MAX_BRIGHTNESS=50
 #   --gpio-mapping adafruit-hat-pwm  after soldering the Bonnet's GPIO4-GPIO18 quality jumper
 #   --rgb-sequence RBG           if colours are swapped
 MATRIX_ARGS=
+#
+# Physical button: normally-open switch between this BCM GPIO and GND (internal pull-up).
+# GPIO 25 (header pin 22, next to GND on pin 20) is unused by both Bonnet mappings.
+# Uncomment once wired: tap = N/S, double-tap = both directions, hold 2 s = blank.
+#BUTTON_GPIO=25
+# Set to 0 to drop double-tap and make single taps instant (no 300 ms wait).
+#BUTTON_DOUBLE_PRESS=1
+#
 # PORT=8787
 EOF
 fi

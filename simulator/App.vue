@@ -52,10 +52,26 @@ watch(brightness, (value) => {
   brightnessTimer = window.setTimeout(() => void send({ type: 'setBrightness', brightness: value }), 100);
 });
 
+// Raw press/release edges, sent strictly in order so a quick tap can never arrive as
+// up-then-down (which would look like a stuck press and trigger a hold).
+let buttonDown = false;
+let buttonQueue: Promise<unknown> = Promise.resolve();
+function setButton(pressed: boolean): void {
+  if (pressed === buttonDown) return;
+  buttonDown = pressed;
+  buttonQueue = buttonQueue
+    .then(() => fetch(`/api/button?pressed=${pressed}`, { method: 'POST' }))
+    .catch(() => {});
+}
+
 function onKey(e: KeyboardEvent): void {
   if (e.target instanceof HTMLInputElement) return;
+  if (e.key === ' ') {
+    e.preventDefault();
+    if (!e.repeat) setButton(true);
+    return;
+  }
   const map: Record<string, Action> = {
-    ' ': { type: 'toggleDirection' },
     b: { type: 'toggleLayout' },
     o: { type: 'toggleEnabled' },
   };
@@ -66,13 +82,26 @@ function onKey(e: KeyboardEvent): void {
   }
 }
 
+function onKeyUp(e: KeyboardEvent): void {
+  if (e.key === ' ') {
+    e.preventDefault();
+    setButton(false);
+  }
+}
+
+const releaseButton = () => setButton(false);
+
 onMounted(() => {
   connect();
   window.addEventListener('keydown', onKey);
+  window.addEventListener('keyup', onKeyUp);
+  window.addEventListener('blur', releaseButton);
 });
 onBeforeUnmount(() => {
   source?.close();
   window.removeEventListener('keydown', onKey);
+  window.removeEventListener('keyup', onKeyUp);
+  window.removeEventListener('blur', releaseButton);
 });
 
 const feeds = computed(() => {
@@ -104,13 +133,23 @@ const upcomingByDir = computed(() => {
     </div>
 
     <section class="controls">
-      <button class="brass" title="Space" @click="send({ type: 'toggleDirection' })">● Button (N/S)</button>
+      <button
+        class="brass"
+        title="Space: tap = N/S, double-tap = both directions, hold 2 s = blank"
+        @pointerdown="setButton(true)"
+        @pointerup="setButton(false)"
+        @pointerleave="setButton(false)"
+        @pointercancel="setButton(false)"
+      >● Button</button>
       <button title="B" @click="send({ type: 'toggleLayout' })">Both directions</button>
       <button title="O" @click="send({ type: 'toggleEnabled' })">Blank / wake</button>
       <button @click="send({ type: 'setListening', listening: !payload?.state.listening })">Mock mic listening</button>
       <label>Brightness <input v-model.number="brightness" type="range" min="1" max="100" /> {{ brightness }}</label>
     </section>
-    <p class="hint">Keys: <kbd>Space</kbd> button · <kbd>B</kbd> both · <kbd>O</kbd> blank</p>
+    <p class="hint">
+      <kbd>Space</kbd> / ● = the physical button: tap = N/S · double-tap = both directions · hold 2 s = blank (any press wakes).
+      Shortcuts: <kbd>B</kbd> both · <kbd>O</kbd> blank
+    </p>
 
     <section v-if="payload" class="debug">
       <div>

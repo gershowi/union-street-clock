@@ -23,6 +23,7 @@ const MIME: Record<string, string> = { '.html': 'text/html', '.js': 'text/javasc
  * Local-only HTTP API for the simulator:
  *   GET  /api/stream  Server-Sent Events with rendered frames + state
  *   POST /api/action  JSON Action (same path the button/voice inputs use)
+ *   POST /api/button?pressed=true|false  raw virtual button edges (gesture logic runs here)
  * Serves the built simulator from dist/simulator when present.
  */
 export class SimulatorServer {
@@ -30,7 +31,11 @@ export class SimulatorServer {
   private last?: string;
   private server: Server;
 
-  constructor(private readonly dispatch: (action: Action) => void) {
+  constructor(
+    private readonly dispatch: (action: Action) => void,
+    /** Raw virtual-button edges from the simulator; they go through the same gesture logic as GPIO. */
+    private readonly buttonEdge: (pressed: boolean) => void = () => {},
+  ) {
     this.server = createServer((req, res) => void this.handle(req, res));
   }
 
@@ -64,6 +69,12 @@ export class SimulatorServer {
       if (this.last) res.write(this.last);
       req.on('close', () => this.clients.delete(res));
       return;
+    }
+    if (req.method === 'POST' && url.pathname === '/api/button') {
+      const pressed = url.searchParams.get('pressed');
+      if (pressed !== 'true' && pressed !== 'false') return void res.writeHead(400).end();
+      this.buttonEdge(pressed === 'true');
+      return void res.writeHead(204).end();
     }
     if (req.method === 'POST' && url.pathname === '/api/action') {
       let body = '';

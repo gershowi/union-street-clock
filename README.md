@@ -14,7 +14,7 @@ npm run probe          # print live Union St arrivals + per-feed health in the t
 npm run dev:hw-null    # run the app through the real Pi matrix bridge (no-hardware backend)
 ```
 
-Simulator keys: <kbd>Space</kbd> = the physical button (N/S), <kbd>B</kbd> = both directions, <kbd>O</kbd> = blank/wake.
+Simulator keys: <kbd>Space</kbd> = the physical button (tap = N/S, double-tap = both directions, hold 2 s = blank), <kbd>B</kbd> = both directions, <kbd>O</kbd> = blank/wake.
 
 > npm note: if installs fail with `ETARGET`/`notarget`, your npm cache has stale metadata
 > (`prefer-offline=true`). Use `npm install --prefer-online`, or point `--cache` at a fresh directory.
@@ -90,9 +90,23 @@ Day to day: change code, run `npm run deploy`, and watch logs with `ssh pi@union
 | `MATRIX_MAX_BRIGHTNESS` | `50` | Caps the panel; the app's 1–100 brightness is scaled into this |
 | `MATRIX_ARGS` | *(empty)* | Bridge flags: `--slowdown 4`, `--gpio-mapping adafruit-hat-pwm` (after soldering the GPIO4–GPIO18 quality jumper), `--rgb-sequence RBG` |
 | `MATRIX` / `CLOCK_CHECK` | set by the unit | `hzeller` / `timedatectl` on the Pi; both off on the Mac |
+| `BUTTON_GPIO` | *(unset)* | BCM pin of the button; `25` once wired (see below) |
+| `BUTTON_DOUBLE_PRESS` | `1` | `0` = no double-tap, so single taps act instantly |
 | `PORT` | `8787` | API + simulator |
+
+### Button
+
+| Gesture | Action |
+|---|---|
+| Tap | Switch N/S (from the both-directions view, return to single view) |
+| Double-tap (within 300 ms) | Toggle both-directions view |
+| Hold 2 s | Blank the display (fires while still held) |
+| Any press while blank | Wake only; never also flips direction |
+
+- **Wiring**: use a normally-open momentary switch between **GPIO 25 (header pin 22)** and **GND (pin 20)**. Never connect 5V or 3.3V to it. The internal pull-up is enabled, so no resistor is needed. GPIO 25 is unused by both `adafruit-hat` and `adafruit-hat-pwm` (checked against hzeller's `lib/hardware-mapping.c`). Then set `BUTTON_GPIO=25` in `/etc/default/union-street`.
+- **Code**: `src/input/gestures.ts` is pure and unit-tested. It handles debounce (30 ms), then single/double/hold detection, then maps gestures to actions. `src/hardware/gpioButton.ts` reads edges with libgpiod's `gpiomon`, supporting both v1 (Bookworm) and v2 (Trixie), so no native Node modules are needed.
+- **Simulator**: <kbd>Space</kbd> and the brass ● button send raw press/release events to `POST /api/button`. They go through the same gesture code as the real button, so you can practise taps and holds on the Mac.
 
 ### Still to do once the hardware is here
 
-- **Button**: a normally-open switch between a verified free GPIO and GND, using the internal pull-up and software debounce. Check the pin against the Bonnet's pinout first. It dispatches `toggleDirection` through `InputSource` (`src/hardware/types.ts`).
 - **Voice**: offline recognition (Vosk/Rhino) mapped to the same `Action`s.

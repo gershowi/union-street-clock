@@ -56,6 +56,10 @@ export interface AppConfig {
   matrixMaxBrightness: number;
   /** `timedatectl` waits for NTP before showing countdowns (Pi has no RTC). */
   clockCheck: 'none' | 'timedatectl';
+  /** BCM GPIO of the physical button (wired to GND); undefined = no hardware button. */
+  buttonGpio?: number;
+  /** Double press toggles both-directions view; off makes single presses instant. */
+  buttonDoublePress: boolean;
 }
 
 /** Where pi/setup.sh installs the bridge (root-owned, so the sudoers rule can't be abused). */
@@ -85,5 +89,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     matrixCommand: [...words(env.MATRIX_CMD || DEFAULT_MATRIX_CMD), ...words(env.MATRIX_ARGS)],
     matrixMaxBrightness: clampInt(env.MATRIX_MAX_BRIGHTNESS, 50, 1, 100),
     clockCheck: env.CLOCK_CHECK === 'timedatectl' ? 'timedatectl' : 'none',
+    buttonGpio: /^\d+$/.test(env.BUTTON_GPIO ?? '') ? Number(env.BUTTON_GPIO) : undefined,
+    buttonDoublePress: env.BUTTON_DOUBLE_PRESS !== '0',
   };
 }
